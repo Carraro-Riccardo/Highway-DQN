@@ -77,9 +77,57 @@ class ReplayBuffer:
         return len(self.buffer)
 
 
+class NStepBuffer:
+    """
+    Accumulates transitions and computes n-step returns before pushing
+    to the main replay buffer.
+
+    For a sequence of n transitions (s₀,a₀,r₀), …, (sₙ₋₁,aₙ₋₁,rₙ₋₁):
+      G = r₀ + γr₁ + γ²r₂ + … + γⁿ⁻¹rₙ₋₁
+
+    The stored transition is (s₀, a₀, G, sₙ, done_any).
+    The caller then uses γⁿ·Q(sₙ) as the bootstrap instead of γ·Q(s₁),
+    propagating credit n steps into the past at once.
+
+    At episode end (done=True) the buffer is flushed with shorter horizons
+    so no transition is lost.
+    """
+
+    def __init__(self, n: int, gamma: float):
+        self.n     = n
+        self.gamma = gamma
+        self._buf  = deque()
+
+    def push(self, state, action, reward, next_state, done):
+        self._buf.append((state, action, reward, next_state, done))
+
+    def _make(self, k: int):
+        """Build the n-step transition using the first k elements in buffer."""
+        state, action = self._buf[0][0], self._buf[0][1]
+        G = 0.0
+        for i in range(k):
+            _, _, r, ns, d = self._buf[i]
+            G += (self.gamma ** i) * r
+            if d:
+                return state, action, G, ns, True
+        return state, action, G, self._buf[k - 1][3], self._buf[k - 1][4]
+
+    def ready_transitions(self):
+        """Yield completed n-step transitions (buffer full)."""
+        while len(self._buf) >= self.n:
+            yield self._make(self.n)
+            self._buf.popleft()
+
+    def flush(self):
+        """Yield all remaining transitions at episode end (shorter horizons)."""
+        while self._buf:
+            yield self._make(len(self._buf))
+            self._buf.popleft()
+
+
 class DQNAgent:
     """
-    DQN agent with experience replay and a target network.
+    DQN agent with experience replay, a target network, and optional n-step returns.
 
     Hyperparameters
     ---------------
@@ -91,6 +139,7 @@ class DQNAgent:
     buffer_size      : replay buffer capacity
     batch_size       : mini-batch size for each gradient update
     target_update    : number of learning steps between target-network syncs
+    n_steps          : n-step return horizon (1 = standard TD)
     """
 
     def __init__(
@@ -105,9 +154,12 @@ class DQNAgent:
         buffer_size: int = 50_000,
         batch_size: int = 64,
         target_update: int = 500,
+        n_steps: int = 1,
     ):
         self.n_actions = n_actions
         self.gamma = gamma
+        self.n_steps = n_steps
+        self.gamma_n = gamma ** n_steps   # used in the Bellman target
         self.epsilon = epsilon_start
         self.epsilon_end = epsilon_end
         self.epsilon_decay = epsilon_decay
@@ -122,6 +174,7 @@ class DQNAgent:
 
         self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr=lr)
         self.buffer = ReplayBuffer(buffer_size)
+        self.nstep_buf = NStepBuffer(n_steps, gamma)
 
     # ------------------------------------------------------------------
     # Action selection
@@ -144,7 +197,12 @@ class DQNAgent:
     # ------------------------------------------------------------------
 
     def store(self, state, action, reward, next_state, done):
-        self.buffer.push(state, action, reward, next_state, done)
+        self.nstep_buf.push(state, action, reward, next_state, done)
+        for t in self.nstep_buf.ready_transitions():
+            self.buffer.push(*t)
+        if done:
+            for t in self.nstep_buf.flush():
+                self.buffer.push(*t)
 
     def learn(self):
         """Sample a mini-batch and perform one gradient-descent step."""
@@ -170,10 +228,11 @@ class DQNAgent:
         # Q(s, a)
         q_values = self.q_net(states_t).gather(1, actions_t)
 
-        # Target: r + γ * max_a' Q_target(s', a') * (1 - done)
+        # Target: G_n + γⁿ * max_a' Q_target(sₙ, a') * (1 - done)
+        # rewards_t already contains the n-step return G_n from NStepBuffer
         with torch.no_grad():
             next_q   = self.target_net(next_states_t).max(1, keepdim=True)[0]
-            target_q = rewards_t + self.gamma * next_q * (1 - dones_t)
+            target_q = rewards_t + self.gamma_n * next_q * (1 - dones_t)
 
         loss = nn.functional.mse_loss(q_values, target_q)
 

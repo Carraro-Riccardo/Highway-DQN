@@ -23,11 +23,21 @@ env_name  = "highway-fast-v0"
 
 env = gymnasium.make(
     env_name,
-    config={"action": {"type": "DiscreteMetaAction"}, "duration": 40, "vehicles_count": 50},
+    config={
+        "action": {"type": "DiscreteMetaAction"},
+        "duration": 40,
+        "vehicles_count": 50,
+        "right_lane_reward": 0.7,
+        "high_speed_reward": 0.4,
+        "collision_reward":  -1,
+        # Bonus: observe 10 vehicles instead of 5 — agent sees further
+        # ahead and can plan lane changes before it's too late.
+        "observation": {"type": "Kinematics", "vehicles_count": 10},
+    },
 )
 
 # ── Agent initialisation ──────────────────────────────────────────────────────
-OBS_DIM   = 5 * 5   # 5 vehicles × 5 features, flattened
+OBS_DIM   = 10 * 5   # 10 vehicles × 5 features
 N_ACTIONS = 5
 
 agent = DQNAgent(
@@ -37,10 +47,11 @@ agent = DQNAgent(
     gamma         = 0.99,
     epsilon_start = 1.0,
     epsilon_end   = 0.05,
-    epsilon_decay = 15_000,   # explore long enough before going greedy
+    epsilon_decay = 15_000,
     buffer_size   = 20_000,
     batch_size    = 64,
     target_update = 500,
+    n_steps       = 5,   # n-step returns: propagate reward credit 5 steps back
 )
 
 # ── Training loop ─────────────────────────────────────────────────────────────
@@ -72,7 +83,7 @@ for t in range(MAX_STEPS):
 
     if done or truncated:
         print(
-            f"Total T: {t+1:5d} | Episode: {episode:4d} | "
+            f"BONUS: Total T: {t+1:5d} | Episode: {episode:4d} | "
             f"Steps: {episode_steps:3d} | Return: {episode_return:.3f} | "
             f"Epsilon: {agent.epsilon:.3f}"
         )
@@ -90,7 +101,7 @@ for t in range(MAX_STEPS):
 
         # Checkpoint every 50 episodes and at the very end
         if episode % 50 == 0 or t + 1 >= MAX_STEPS:
-            agent.save(OUTPUT / "model.pth")
+            agent.save(OUTPUT / "model_bonus.pth")
 
         state, _ = env.reset()
         state    = state.reshape(-1)
@@ -101,12 +112,12 @@ for t in range(MAX_STEPS):
 env.close()
 
 # ── Final save ────────────────────────────────────────────────────────────────
-agent.save(OUTPUT / "model.pth")
+agent.save(OUTPUT / "model_bonus.pth")
 
-with open(OUTPUT / "metrics_train.json", "w") as f:
+with open(OUTPUT / "metrics_train_bonus.json", "w") as f:
     json.dump(training_metrics, f, indent=2)
 
 avg_return = np.mean([m["return"] for m in training_metrics[-20:]])
 crash_rate = np.mean([m["crash"]  for m in training_metrics[-20:]])
 print(f"\nTraining done — last-20-ep avg return: {avg_return:.3f} | crash rate: {crash_rate:.1%}")
-print(f"Model saved to {OUTPUT / 'model.pth'}")
+print("Model saved to model_bonus.pth")
