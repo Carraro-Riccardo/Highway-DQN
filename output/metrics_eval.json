@@ -1,0 +1,62 @@
+[
+  {
+    "episode": 1,
+    "steps": 40,
+    "return": 27.26001213652388,
+    "crash": false
+  },
+  {
+    "episode": 2,
+    "steps": 40,
+    "return": 27.69308427592214,
+    "crash": false
+  },
+  {
+    "episode": 3,
+    "steps": 40,
+    "return": 28.69348261299166,
+    "crash": false
+  },
+  {
+    "episode": 4,
+    "steps": 40,
+    "return": 29.091306075159448,
+    "crash": false
+  },
+  {
+    "episode": 5,
+    "steps": 40,
+    "return": 26.791586404800128,
+    "crash": false
+  },
+  {
+    "episode": 6,
+    "steps": 40,
+    "return": 27.06079917117632,
+    "crash": false
+  },
+  {
+    "episode": 7,
+    "steps": 40,
+    "return": 27.925585753702777,
+    "crash": false
+  },
+  {
+    "episode": 8,
+    "steps": 40,
+    "return": 27.494148001293723,
+    "crash": false
+  },
+  {
+    "episode": 9,
+    "steps": 40,
+    "return": 29.627481334726788,
+    "crash": false
+  },
+  {
+    "episode": 10,
+    "steps": 40,
+    "return": 27.36081466464469,
+    "crash": false
+  }
+]
